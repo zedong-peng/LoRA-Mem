@@ -7,6 +7,5 @@ python lora_mem.py \
     --mode eval_only \
     --model_name "${MODEL_PATH}" \
     --output_dir outputs/lora_mem_qwen \
-    --eval_with_context False \
     --max_new_tokens 1000 \
     --temperature 0.7

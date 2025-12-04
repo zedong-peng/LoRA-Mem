@@ -14,6 +14,5 @@ python lora_mem.py \
     --lora_r 16 \
     --lora_alpha 32 \
     --target_modules q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj \
-    --eval_with_context False \
     --max_new_tokens 1000 \
     --temperature 0.7
