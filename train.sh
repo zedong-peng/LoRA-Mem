@@ -1,18 +1,32 @@
 #!/usr/bin/env bash
 set -e
 
-MODEL_PATH=${MODEL_PATH:-/home/user/zedongpeng/workspace/GiT/zedong/Code-Verification/Qwen/Qwen2.5-Coder-1.5B-Instruct}
+# LoRA-Mem Training: memorize conversations into LoRA weights via chunked LM training.
+# After training, run: bash eval.sh (no context — memory comes from LoRA weights).
+# NOTE: model loaded in float32 because Qwen2.5 weights overflow in float16.
+
+MODEL_PATH=${MODEL_PATH:-./model/Qwen2.5-1.5B-Instruct}
+OUTPUT_DIR=${OUTPUT_DIR:-outputs/lora_mem}
+MAX_SEQ_LEN=${MAX_SEQ_LEN:-2048}
+EPOCHS=${EPOCHS:-3}
+LR=${LR:-2e-4}
+BATCH_SIZE=${BATCH_SIZE:-2}
+LORA_R=${LORA_R:-16}
+LORA_ALPHA=${LORA_ALPHA:-32}
 
 python lora_mem.py \
-    --mode train_eval \
+    --mode train_only \
     --model_name "${MODEL_PATH}" \
-    --output_dir outputs/lora_mem_qwen \
-    --max_seq_length 2048 \
-    --per_device_train_batch_size 1 \
-    --num_train_epochs 1 \
-    --learning_rate 2e-4 \
-    --lora_r 16 \
-    --lora_alpha 32 \
+    --output_dir "${OUTPUT_DIR}" \
+    --train_on_conversation \
+    --max_seq_length "${MAX_SEQ_LEN}" \
+    --per_device_train_batch_size "${BATCH_SIZE}" \
+    --num_train_epochs "${EPOCHS}" \
+    --learning_rate "${LR}" \
+    --lora_r "${LORA_R}" \
+    --lora_alpha "${LORA_ALPHA}" \
+    --lora_dropout 0.05 \
     --target_modules q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj \
-    --max_new_tokens 1000 \
-    --temperature 0.7
+    --torch_dtype float32 \
+    --seed 42 \
+    --temperature 0
