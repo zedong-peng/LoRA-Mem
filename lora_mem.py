@@ -38,8 +38,19 @@ if torch_mp.get_start_method(allow_none=True) != "spawn":
     torch_mp.set_start_method("spawn", force=True)
 
 
-def flatten_conversation(conv: Dict) -> str:
-    """Turn sessioned conversation dict into a plain text transcript with dates."""
+def flatten_conversation(
+    conv: Dict, include_dia_id: bool = False, include_session_headers: bool = True
+) -> str:
+    """Turn sessioned conversation dict into a plain text transcript.
+
+    Granularity levels:
+      - conv-level  : include_session_headers=False, include_dia_id=False
+                      → plain "Speaker: text" lines, no positional markers
+      - session-level: include_session_headers=True,  include_dia_id=False  (default)
+                      → adds "[Session N - date]" headers
+      - turn-level  : include_session_headers=True,  include_dia_id=True
+                      → session headers + "D1:3" prefix per turn
+    """
     session_keys = [
         k for k, v in conv.items() if k.startswith("session_") and isinstance(v, list)
     ]
@@ -47,19 +58,25 @@ def flatten_conversation(conv: Dict) -> str:
     turns: List[str] = []
     for key in session_keys:
         session_num = key.split("_")[1]
-        date_key = f"session_{session_num}_date_time"
-        date_str = conv.get(date_key, "")
-        if date_str:
-            turns.append(f"[Session {session_num} - {date_str}]")
+        if include_session_headers:
+            date_key = f"session_{session_num}_date_time"
+            date_str = conv.get(date_key, "")
+            if date_str:
+                turns.append(f"[Session {session_num} - {date_str}]")
         for turn in conv[key]:
             speaker = turn.get("speaker", "Speaker")
             text = turn.get("text", "")
-            turns.append(f"{speaker}: {text}")
+            dia_id = turn.get("dia_id", "")
+            if include_dia_id and dia_id:
+                turns.append(f"{dia_id} {speaker}: {text}")
+            else:
+                turns.append(f"{speaker}: {text}")
     return "\n".join(turns)
 
 
 def load_locomo(
-    path: str, skip_adversarial: bool = True
+    path: str, skip_adversarial: bool = True, include_dia_id: bool = False,
+    include_session_headers: bool = True,
 ) -> List[Dict[str, str]]:
     """Load LOCOMO and flatten into list of {conversation, question, answer}.
 
@@ -72,7 +89,11 @@ def load_locomo(
     skipped_adversarial = 0
     missing_answers = 0
     for conv_idx, sample in enumerate(raw):
-        conv_text = flatten_conversation(sample["conversation"])
+        conv_text = flatten_conversation(
+            sample["conversation"],
+            include_dia_id=include_dia_id,
+            include_session_headers=include_session_headers,
+        )
         for qa in sample["qa"]:
             cat = qa.get("category")
             if skip_adversarial and cat == 5:
@@ -629,6 +650,13 @@ def main():
         help="Whether to train then eval, or just one phase.",
     )
     parser.add_argument("--train_ratio", type=float, default=0.8)
+    parser.add_argument(
+        "--filter_conv_id",
+        type=int,
+        default=None,
+        help="If set, only use QA pairs from this conversation ID (0-indexed). "
+             "Used for per-conversation LoRA experiments.",
+    )
     parser.add_argument("--max_train_samples", type=int, default=None)
     parser.add_argument("--max_eval_samples", type=int, default=None)
     parser.add_argument("--max_seq_length", type=int, default=2048)
@@ -652,6 +680,16 @@ def main():
         "--eval_with_context",
         action="store_true",
         help="If set, include conversation text at eval (otherwise rely on learned memory).",
+    )
+    parser.add_argument(
+        "--include_dia_id",
+        action="store_true",
+        help="Prefix each turn with its dia_id (e.g. 'D1:3') for turn-level context granularity.",
+    )
+    parser.add_argument(
+        "--no_session_headers",
+        action="store_true",
+        help="Omit [Session N - date] headers for conv-level context (plain Speaker: text).",
     )
     parser.add_argument(
         "--train_on_conversation",
@@ -748,8 +786,16 @@ def main():
     torch.manual_seed(args.seed)
 
     print(f"Start load dataset from {args.dataset}")
-    rows = load_locomo(args.dataset, skip_adversarial=not args.include_adversarial)
+    rows = load_locomo(
+        args.dataset,
+        skip_adversarial=not args.include_adversarial,
+        include_dia_id=args.include_dia_id,
+        include_session_headers=not args.no_session_headers,
+    )
     print(f"Done load dataset, total rows: {len(rows)}")
+    if args.filter_conv_id is not None:
+        rows = [r for r in rows if r["conv_id"] == args.filter_conv_id]
+        print(f"Filtered to conv_id={args.filter_conv_id}: {len(rows)} rows")
     if args.eval_all and args.mode == "eval_only":
         train_rows: List[Dict[str, str]] = []
         eval_rows = rows

@@ -7,7 +7,7 @@ MAX_NEW_TOKENS=${MAX_NEW_TOKENS:-128}        # shorter generation to avoid OOM w
 EVAL_MAX_LENGTH=${EVAL_MAX_LENGTH:-24000}    # keep full conversation (LOCOMO max ~21.4k)
 EVAL_TRUNC_SIDE=${EVAL_TRUNC_SIDE:-left}      # keep tail of conversation
 EVAL_BACKEND=${EVAL_BACKEND:-vllm}            # use vLLM for long-context eval to avoid OOM
-VLLM_MAX_MODEL_LEN=${VLLM_MAX_MODEL_LEN:-$EVAL_MAX_LENGTH}
+VLLM_MAX_MODEL_LEN=${VLLM_MAX_MODEL_LEN:-24200}   # must exceed EVAL_MAX_LENGTH to leave room for output tokens
 VLLM_GPU_MEM_UTIL=${VLLM_GPU_MEM_UTIL:-0.8}
 
 # If CUDA is not visible, exit to avoid slow/invalid CPU fp16 runs.
