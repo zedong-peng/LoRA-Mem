@@ -32,6 +32,8 @@ from transformers import (
     default_data_collator,
 )
 
+from memory_views import MEMORY_FORMATS, build_memory_view
+
 # Ensure CUDA is initialized with spawn (vLLM fails under fork).
 torch_mp = torch.multiprocessing
 if torch_mp.get_start_method(allow_none=True) != "spawn":
@@ -41,42 +43,19 @@ if torch_mp.get_start_method(allow_none=True) != "spawn":
 def flatten_conversation(
     conv: Dict, include_dia_id: bool = False, include_session_headers: bool = True
 ) -> str:
-    """Turn sessioned conversation dict into a plain text transcript.
-
-    Granularity levels:
-      - conv-level  : include_session_headers=False, include_dia_id=False
-                      → plain "Speaker: text" lines, no positional markers
-      - session-level: include_session_headers=True,  include_dia_id=False  (default)
-                      → adds "[Session N - date]" headers
-      - turn-level  : include_session_headers=True,  include_dia_id=True
-                      → session headers + "D1:3" prefix per turn
-    """
-    session_keys = [
-        k for k, v in conv.items() if k.startswith("session_") and isinstance(v, list)
-    ]
-    session_keys.sort(key=lambda k: int(k.split("_")[1]))
-    turns: List[str] = []
-    for key in session_keys:
-        session_num = key.split("_")[1]
-        if include_session_headers:
-            date_key = f"session_{session_num}_date_time"
-            date_str = conv.get(date_key, "")
-            if date_str:
-                turns.append(f"[Session {session_num} - {date_str}]")
-        for turn in conv[key]:
-            speaker = turn.get("speaker", "Speaker")
-            text = turn.get("text", "")
-            dia_id = turn.get("dia_id", "")
-            if include_dia_id and dia_id:
-                turns.append(f"{dia_id} {speaker}: {text}")
-            else:
-                turns.append(f"{speaker}: {text}")
-    return "\n".join(turns)
+    """Turn sessioned conversation dict into the baseline raw-dialogue transcript."""
+    return build_memory_view(
+        conv,
+        memory_format="raw_dialogue",
+        include_dia_id=include_dia_id,
+        include_session_headers=include_session_headers,
+    ).text
 
 
 def load_locomo(
     path: str, skip_adversarial: bool = True, include_dia_id: bool = False,
     include_session_headers: bool = True,
+    memory_format: str = "raw_dialogue",
 ) -> List[Dict[str, str]]:
     """Load LOCOMO and flatten into list of {conversation, question, answer}.
 
@@ -89,8 +68,9 @@ def load_locomo(
     skipped_adversarial = 0
     missing_answers = 0
     for conv_idx, sample in enumerate(raw):
-        conv_text = flatten_conversation(
+        memory_view = build_memory_view(
             sample["conversation"],
+            memory_format=memory_format,
             include_dia_id=include_dia_id,
             include_session_headers=include_session_headers,
         )
@@ -105,11 +85,12 @@ def load_locomo(
                 continue
             rows.append(
                 {
-                    "conversation": conv_text,
+                    "conversation": memory_view.text,
                     "question": qa["question"],
                     "answer": str(answer),
                     "category": cat,
                     "conv_id": conv_idx,
+                    "memory_format": memory_format,
                 }
             )
     if skipped_adversarial:
@@ -383,6 +364,7 @@ def evaluate_hf(
                         "prediction": prediction,
                         "reference": reference,
                         "category": cat,
+                        "conv_id": row.get("conv_id"),
                     },
                     ensure_ascii=False,
                 )
@@ -603,6 +585,7 @@ def evaluate_vllm(
                         "prediction": text,
                         "reference": str(row["answer"]),
                         "category": row.get("category"),
+                        "conv_id": row.get("conv_id"),
                     },
                     ensure_ascii=False,
                 )
@@ -632,6 +615,12 @@ def main():
         "--model_name",
         default="./model/Qwen2.5-1.5B-Instruct",
         help="Causal LM name or path (defaults to ./model/Qwen2.5-1.5B-Instruct).",
+    )
+    parser.add_argument(
+        "--memory_format",
+        choices=list(MEMORY_FORMATS),
+        default="raw_dialogue",
+        help="Conversation-to-memory serialization used before training/eval.",
     )
     parser.add_argument(
         "--output_dir",
@@ -748,6 +737,11 @@ def main():
         help="Optional path to save eval predictions as JSONL.",
     )
     parser.add_argument(
+        "--save_eval_metrics",
+        default=None,
+        help="Optional path to save eval metrics JSON.",
+    )
+    parser.add_argument(
         "--torch_dtype",
         default=None,
         choices=["auto", "bfloat16", "float16", "float32", None],
@@ -791,6 +785,7 @@ def main():
         skip_adversarial=not args.include_adversarial,
         include_dia_id=args.include_dia_id,
         include_session_headers=not args.no_session_headers,
+        memory_format=args.memory_format,
     )
     print(f"Done load dataset, total rows: {len(rows)}")
     if args.filter_conv_id is not None:
@@ -1070,9 +1065,14 @@ def main():
             "overall_f1": round(metrics["f1"], 4),
             "overall_bleu1": round(metrics["bleu1"], 4),
             "eval_with_context": args.eval_with_context,
+            "memory_format": args.memory_format,
             "by_category": table_rows,
         }
         print(json.dumps(output, indent=2))
+        if args.save_eval_metrics:
+            with open(args.save_eval_metrics, "w", encoding="utf-8") as f:
+                json.dump(output, f, indent=2, ensure_ascii=False)
+            print(f"Saved eval metrics to {args.save_eval_metrics}")
 
         # Convenience: emit a markdown table row for README.
         def cat_stat(name: str, key: str) -> float:
