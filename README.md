@@ -1,12 +1,12 @@
 # LoRA-Mem: Parametric Memory for Long-Context QA via LoRA
 
-> **Status: Active Research.** We revisited this project and found that with the right training signal, parametric memory via LoRA **does** improve over baselines. See the new ablation modules below.
+> **Status: stopped on Apr 15, 2026.** With the right training signal, parametric memory via LoRA does improve over the baselines; see the ablation modules below. The question continues on the experiment page [Where Experience Goes](https://zedongpeng.com/exps/where-experience-goes.html).
 
 ---
 
 ## The Idea
 
-Standard retrieval-based memory systems (A-Mem, MemGPT, etc.) store conversation facts externally and retrieve them at inference time. We ask: **can LoRA fine-tuning on a conversation serve as implicit parametric memory**, so the model answers questions about the conversation without needing the context at inference?
+Standard retrieval-based memory systems ([A-Mem](https://arxiv.org/abs/2502.12110), MemGPT, etc.) store conversation facts externally and retrieve them at inference time. We ask: **can LoRA fine-tuning on a conversation serve as implicit parametric memory**, so the model answers questions about the conversation without needing the context at inference?
 
 Model: `Qwen2.5-1.5B-Instruct`
 Benchmark: [LOCOMO](https://github.com/snap-research/locomo) (10 long conversations, 1540 QA pairs, 4 categories)
