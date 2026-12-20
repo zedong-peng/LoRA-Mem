@@ -1,6 +1,6 @@
 # LoRA-Mem: Parametric Memory for Long-Context QA via LoRA
 
-> **Status: stopped on Apr 15, 2026.** With the right training signal, parametric memory via LoRA does improve over the baselines; see the ablation modules below. The question continues on the experiment page [Where Experience Goes](https://zedongpeng.com/exps/where-experience-goes.html).
+> **Status: stopped on Apr 15, 2026.** With the right training signal, parametric memory via LoRA does improve over the baselines; see the ablation modules below. The question continues on the experiment page [Keeping What a Model Learns: Notes or Weights](https://zedongpeng.com/exps/where-experience-goes.html).
 
 ---
 
